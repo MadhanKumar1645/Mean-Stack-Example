@@ -7,7 +7,23 @@ employeeRouter.use(express.json());
 
 employeeRouter.get("/", async (_req, res) => {
     try {
-        const employees = await collections?.employees?.find({}).toArray();
+        const employees = await collections?.employees?.aggregate([
+            { $match: {} },
+            {
+                $lookup: {
+                    from: "departments",
+                    localField: "departmentId",
+                    foreignField: "_id",
+                    as: "dept"
+                }
+            },
+            {
+                $addFields: {
+                    departmentName: { $ifNull: [ { $arrayElemAt: ["$dept.name", 0] }, null ] }
+                }
+            },
+            { $project: { dept: 0 } }
+        ]).toArray();
         res.status(200).send(employees);
     } catch (error) {
         res.status(500).send(error instanceof Error ? error.message : "Unknown error");
@@ -17,8 +33,25 @@ employeeRouter.get("/", async (_req, res) => {
 employeeRouter.get("/:id", async (req, res) => {
     try {
         const id = req?.params?.id;
-        const query = { _id: new ObjectId(id) };
-        const employee = await collections?.employees?.findOne(query);
+        const pipeline = [
+            { $match: { _id: new ObjectId(id) } },
+            {
+                $lookup: {
+                    from: "departments",
+                    localField: "departmentId",
+                    foreignField: "_id",
+                    as: "dept"
+                }
+            },
+            {
+                $addFields: {
+                    departmentName: { $ifNull: [ { $arrayElemAt: ["$dept.name", 0] }, null ] }
+                }
+            },
+            { $project: { dept: 0 } }
+        ];
+        const agg = await collections?.employees?.aggregate(pipeline).toArray();
+        const employee = agg && agg[0];
 
         if (employee) {
             res.status(200).send(employee);
@@ -32,8 +65,46 @@ employeeRouter.get("/:id", async (req, res) => {
 
 employeeRouter.post("/", async (req, res) => {
     try {
-        const employee = req.body;
-        const result = await collections?.employees?.insertOne(employee);
+        const employee = req.body as any;
+
+        // If client sent `_id` from the form, never use it as Mongo _id.
+        // - If `_id` is a non-empty string, copy it to `empId`.
+        // - In all cases, remove `_id` before insert to let Mongo generate ObjectId.
+        if (typeof employee._id === 'string') {
+            const trimmed = employee._id.trim();
+            if (trimmed) {
+                employee.empId = trimmed;
+            }
+            delete employee._id;
+        }
+        // If empId exists but is empty string, remove it
+        if (typeof employee.empId === 'string' && employee.empId.trim() === '') {
+            delete employee.empId;
+        }
+
+        // Resolve and require departmentId
+        const doc: any = { ...employee };
+        if (typeof doc.empId === 'string' && doc.empId.trim()) {
+            doc.empId = doc.empId.trim();
+        }
+
+        async function resolveDepartmentId(): Promise<ObjectId> {
+            if (typeof doc.departmentId === 'string' && doc.departmentId.trim().length === 24) {
+                try { return new ObjectId(doc.departmentId.trim()); } catch { }
+            }
+            const deptName = typeof doc.departmentName === 'string' && doc.departmentName.trim()
+                ? doc.departmentName.trim() : 'General';
+            const col = collections.departments!;
+            const existing = await col.findOne({ name: deptName });
+            if (existing?._id) return existing._id as ObjectId;
+            const ins = await col.insertOne({ name: deptName });
+            return ins.insertedId as ObjectId;
+        }
+        doc.departmentId = await resolveDepartmentId();
+        delete doc.departmentName;
+
+        // If empId was provided by the client, keep it as a string field.
+        const result = await collections?.employees?.insertOne(doc);
 
         if (result?.acknowledged) {
             res.status(201).send(`Created a new employee: ID ${result.insertedId}.`);
@@ -49,9 +120,51 @@ employeeRouter.post("/", async (req, res) => {
 employeeRouter.put("/:id", async (req, res) => {
     try {
         const id = req?.params?.id;
-        const employee = req.body;
+        const employee = req.body as any;
+        // Prevent client from sending a top-level `_id` that would conflict with the
+        // route param; map it to empId if non-empty and remove it before the update.
+        if (typeof employee._id === 'string') {
+            const trimmed = employee._id.trim();
+            if (trimmed) {
+                employee.empId = trimmed;
+            }
+            delete employee._id;
+        }
+        if (typeof employee.empId === 'string' && employee.empId.trim() === '') {
+            delete employee.empId;
+        }
+
+        const doc: any = { ...employee };
+        if (typeof doc.empId === 'string' && doc.empId.trim()) {
+            doc.empId = doc.empId.trim();
+        }
+
+        // department assignment: only if client provided dept info
+        if ('departmentId' in doc || 'departmentName' in doc) {
+            async function resolveDepartmentId(): Promise<ObjectId> {
+                // departmentId as string
+                if (typeof doc.departmentId === 'string' && doc.departmentId.trim().length === 24) {
+                    try { return new ObjectId(doc.departmentId.trim()); } catch { }
+                }
+                // departmentName field
+                const deptName = typeof doc.departmentName === 'string' && doc.departmentName.trim()
+                    ? doc.departmentName.trim() : 'General';
+                const col = collections.departments!;
+                const existing = await col.findOne({ name: deptName });
+                if (existing?._id) return existing._id as ObjectId;
+                const ins = await col.insertOne({ name: deptName });
+                return ins.insertedId as ObjectId;
+            }
+            doc.departmentId = await resolveDepartmentId();
+            delete doc.departmentName;
+        } else {
+            // Ensure we don't accidentally unset department
+            delete doc.departmentId;
+            delete doc.departmentName;
+        }
+
         const query = { _id: new ObjectId(id) };
-        const result = await collections?.employees?.updateOne(query, { $set: employee });
+        const result = await collections?.employees?.updateOne(query, { $set: doc });
 
         if (result && result.matchedCount) {
             res.status(200).send(`Updated an employee: ID ${id}.`);

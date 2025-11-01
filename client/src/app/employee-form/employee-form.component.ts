@@ -1,5 +1,6 @@
 import { Component, effect, EventEmitter, input, Output } from '@angular/core';
 import { FormBuilder, Validators, ReactiveFormsModule } from '@angular/forms';
+import { CommonModule } from '@angular/common';
 import { MatInputModule } from '@angular/material/input';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatRadioModule } from '@angular/material/radio';
@@ -10,6 +11,7 @@ import { Employee } from '../employee';
   selector: 'app-employee-form',
   standalone: true,
   imports: [
+    CommonModule,
     ReactiveFormsModule,
     MatFormFieldModule,
     MatInputModule,
@@ -38,11 +40,14 @@ import { Employee } from '../employee';
       (submit)="submitForm()"
     >
       <mat-form-field>
+        <mat-label>Emp ID</mat-label>
+        <input matInput placeholder="Emp ID" formControlName="_id" />
+      </mat-form-field>
+
+      <mat-form-field>
         <mat-label>Name</mat-label>
         <input matInput placeholder="Name" formControlName="name" required />
-        @if (name.invalid) {
-        <mat-error>Name must be at least 3 characters long.</mat-error>
-        }
+  <mat-error *ngIf="name.invalid">Name must be at least 3 characters long.</mat-error>
       </mat-form-field>
 
       <mat-form-field>
@@ -53,9 +58,7 @@ import { Employee } from '../employee';
           formControlName="position"
           required
         />
-        @if (position.invalid) {
-        <mat-error>Position must be at least 5 characters long.</mat-error>
-        }
+  <mat-error *ngIf="position.invalid">Position is required.</mat-error>
       </mat-form-field>
 
       <mat-radio-group formControlName="level" aria-label="Select an option">
@@ -70,6 +73,12 @@ import { Employee } from '../employee';
         >
       </mat-radio-group>
       <br />
+      <mat-form-field>
+        <mat-label>Department</mat-label>
+        <input matInput placeholder="Department" formControlName="departmentName" required />
+        <mat-error *ngIf="departmentName.invalid">Department is required.</mat-error>
+      </mat-form-field>
+
       <button
         mat-raised-button
         color="primary"
@@ -91,17 +100,21 @@ export class EmployeeFormComponent {
   formSubmitted = new EventEmitter<Employee>();
 
   employeeForm = this.formBuilder.group({
+    _id: [''],
     name: ['', [Validators.required, Validators.minLength(3)]],
     position: ['', [Validators.required, Validators.minLength(5)]],
     level: ['junior', [Validators.required]],
+    departmentName: ['', [Validators.required]],
   });
 
   constructor(private formBuilder: FormBuilder) {
     effect(() => {
       this.employeeForm.setValue({
+        _id: this.initialState()?._id || '',
         name: this.initialState()?.name || '',
         position: this.initialState()?.position || '',
         level: this.initialState()?.level || 'junior',
+        departmentName: this.initialState()?.departmentName || '',
       });
     });
   }
@@ -112,8 +125,14 @@ export class EmployeeFormComponent {
   get position() {
     return this.employeeForm.get('position')!;
   }
+  get id() {
+    return this.employeeForm.get('_id')!;
+  }
   get level() {
     return this.employeeForm.get('level')!;
+  }
+  get departmentName() {
+    return this.employeeForm.get('departmentName')!;
   }
 
   submitForm() {

@@ -3,6 +3,7 @@ import { Employee } from "./employee";
 
 export const collections: {
     employees?: mongodb.Collection<Employee>;
+    departments?: mongodb.Collection;
 } = {};
 
 export async function connectToDatabase(uri: string) {
@@ -14,6 +15,10 @@ export async function connectToDatabase(uri: string) {
 
     const employeesCollection = db.collection<Employee>("employees");
     collections.employees = employeesCollection;
+
+    const departmentsCollection = db.collection("departments");
+    collections.departments = departmentsCollection;
+    await departmentsCollection.createIndex({ name: 1 }, { unique: true }).catch(() => {});
 }
 
 // Update our existing collection with JSON schema validation so we know our documents will always match the shape of our Employee model, even if added elsewhere.
@@ -22,13 +27,17 @@ async function applySchemaValidation(db: mongodb.Db) {
     const jsonSchema = {
         $jsonSchema: {
             bsonType: "object",
-            required: ["name", "position", "level"],
-            additionalProperties: false,
+            required: ["name", "position", "level", "departmentId"],
             properties: {
                 _id: {},
+                empId: {
+                    bsonType: "string",
+                    description: "'empId' is an optional application-level employee identifier"
+                },
                 name: {
                     bsonType: "string",
                     description: "'name' is required and is a string",
+                    minLength: 3
                 },
                 position: {
                     bsonType: "string",
@@ -38,10 +47,14 @@ async function applySchemaValidation(db: mongodb.Db) {
                 level: {
                     bsonType: "string",
                     description: "'level' is required and is one of 'junior', 'mid', or 'senior'",
-                    enum: ["junior", "mid", "senior"],
+                    enum: ["junior", "mid", "senior"]
                 },
-            },
-        },
+                departmentId: {
+                    bsonType: "objectId",
+                    description: "'departmentId' is required and references departments _id"
+                }
+            }
+        }
     };
 
     // Try applying the modification to the collection, if the collection doesn't exist, create it 

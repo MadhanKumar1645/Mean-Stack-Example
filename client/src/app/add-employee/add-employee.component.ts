@@ -32,6 +32,8 @@ export class AddEmployeeComponent {
   addEmployee(employee: Employee) {
     this.employeeService.createEmployee(employee).subscribe({
       next: () => {
+        // Refresh the list after successful creation then navigate back to the list
+        this.employeeService.getEmployees();
         this.router.navigate(['/']);
       },
       error: (error) => {
@@ -39,6 +41,5 @@ export class AddEmployeeComponent {
         console.error(error);
       },
     });
-    this.employeeService.getEmployees();
   }
 }

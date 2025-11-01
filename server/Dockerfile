@@ -1,11 +1,18 @@
-FROM node:17-slim
-WORKDIR /usr/app
+# Use official Node.js image
+FROM node:18
 
-# Install dependencies and build the project.
-COPY package.json package-lock.json ./
+# Set working directory
+WORKDIR /app
+
+# Copy package files and install dependencies
+COPY package*.json ./
 RUN npm install
-COPY . .
-RUN npm run build
 
-# Run the web service on container startup.
-CMD ["node", "dist/server.js"]
+# Copy all server files
+COPY . .
+
+# Expose the server port
+EXPOSE 5200
+
+# Start the server
+CMD ["npm", "start"]

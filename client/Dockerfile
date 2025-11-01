@@ -1,19 +1,16 @@
-FROM node:17-slim AS build
+FROM node:20-alpine AS build
 
-WORKDIR /usr/src/app
-COPY package.json package-lock.json ./
-
-# Install dependencies and copy them to the container
+WORKDIR /app
+COPY package*.json ./
 RUN npm install
 COPY . .
+# Build production assets (Angular 17 defaults to production build)
+RUN npm run build
 
-# Build the Angular application for production
-RUN npm run build --prod
-
-# Configure the nginx web server
-FROM nginx:1.17.1-alpine
+FROM nginx:alpine
+# Use your custom nginx config (listens on 80)
 COPY nginx.conf /etc/nginx/nginx.conf
-COPY --from=build /usr/src/app/dist/client /usr/share/nginx/html
-
-# Run the web service on container startup.
+# Serve the built Angular app
+COPY --from=build /app/dist/client/browser /usr/share/nginx/html
+EXPOSE 80
 CMD ["nginx", "-g", "daemon off;"]
